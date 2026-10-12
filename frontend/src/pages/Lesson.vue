@@ -503,13 +503,15 @@ onMounted(() => {
 
 const onLessonProgress = (data) => {
 	if (data.course !== props.courseName) return
-	lessonProgress.value = data.progress
+	if (typeof data.progress === 'number') lessonProgress.value = data.progress
+	const alreadyHandled = data.lesson === completedLesson.value
+	applyConfirmedCompletion(data)
 	// A quiz or an assignment completes its lesson by calling
 	// mark_lesson_progress directly, never touching this page's progress
 	// resource, so this event is the only signal that they unlocked the next
 	// lesson. The server now addresses it to the completing member alone.
 	// Skip the ones the progress resource already reloaded for.
-	if (data.lesson !== completedLesson.value) outline.reload()
+	if (!alreadyHandled) outline.reload()
 }
 
 // The same news as onLessonProgress, delivered by the quiz or assignment that
@@ -523,7 +525,25 @@ const onProgressAnnounced = (detail) => {
 	if (detail?.course !== props.courseName) return
 	if (typeof detail.progress === 'number')
 		lessonProgress.value = detail.progress
+	applyConfirmedCompletion(detail)
 	outline.reload()
+}
+
+// A reload remains the source-of-truth check, but it is not the mechanism that
+// makes navigation responsive. In particular, the lesson after the last item
+// in one chapter belongs to another chapter/week. Marking that flattened next
+// item open here lets every Next affordance react in the same tick.
+const applyConfirmedCompletion = (detail) => {
+	if (!detail?.completed) return
+	const lessonName = detail.lesson || lesson.data?.name
+	completedLesson.value = lessonName
+	const index = outlineLessons.value.findIndex(
+		(item) => item.name === lessonName
+	)
+	if (index < 0) return
+	outlineLessons.value[index].is_complete = true
+	const next = outlineLessons.value[index + 1]
+	if (next) next.locked = 0
 }
 
 const attachFullscreenEvent = () => {
@@ -672,11 +692,14 @@ const progress = createResource({
 		return {
 			lesson: lesson.data.name,
 			course: props.courseName,
+			with_details: true,
 		}
 	},
 	onSuccess(data) {
-		lessonProgress.value = data
-		completedLesson.value = lesson.data?.name
+		const detail = typeof data === 'number' ? { progress: data } : data
+		if (typeof detail?.progress === 'number')
+			lessonProgress.value = detail.progress
+		applyConfirmedCompletion(detail)
 		// Reload here rather than waiting on the socket, so this page's own
 		// completion unlocks the next lesson even where realtime is unavailable.
 		outline.reload()

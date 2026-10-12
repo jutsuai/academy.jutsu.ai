@@ -1746,12 +1746,14 @@ def delete_scorm_package(scorm_package_path: str):
 
 
 @frappe.whitelist()
-def mark_lesson_progress(course: str, chapter_number: int, lesson_number: int):
+def mark_lesson_progress(
+	course: str, chapter_number: int, lesson_number: int, with_details: bool = False
+):
 	chapter_name = frappe.get_value("Chapter Reference", {"parent": course, "idx": chapter_number}, "chapter")
 	lesson_name = frappe.get_value(
 		"Lesson Reference", {"parent": chapter_name, "idx": lesson_number}, "lesson"
 	)
-	return save_progress(lesson_name, course)
+	return save_progress(lesson_name, course, with_details=with_details)
 
 
 @frappe.whitelist()

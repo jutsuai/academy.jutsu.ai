@@ -10,7 +10,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.query_builder.functions import Locate
 from frappe.rate_limiter import rate_limit
-from frappe.utils import add_to_date, now_datetime
+from frappe.utils import add_to_date, cint, now_datetime
 from frappe.utils.response import send_private_file
 from frappe.utils.telemetry import capture
 
@@ -309,7 +309,7 @@ def apply_enforcement_flags(quiz_done: bool, assignment_done: bool, settings: di
 
 
 @frappe.whitelist()
-def save_progress(lesson: str, course: str, scorm_details: dict = None):
+def save_progress(lesson: str, course: str, scorm_details: dict = None, with_details: bool = False):
 	"""
 	Note: Pass the argument scorm_details as a dict if it is SCORM related save_progress
 	"""
@@ -317,7 +317,21 @@ def save_progress(lesson: str, course: str, scorm_details: dict = None):
 	# recalculates progress, then this advances current_lesson. Batch them so the
 	# request emits a single on_update, as the pre-regression .save() did.
 	with batched_enrollment_updates():
-		return _save_progress(lesson, course, scorm_details)
+		progress = _save_progress(lesson, course, scorm_details)
+
+	# Existing callers consume the numeric progress value. The lesson page asks
+	# for the richer response so it can update the gate immediately instead of
+	# waiting for a second request (which used to leave the next week locked).
+	if not cint(with_details):
+		return progress
+
+	completed = bool(
+		frappe.db.exists(
+			"LMS Course Progress",
+			{"lesson": lesson, "member": frappe.session.user, "status": "Complete"},
+		)
+	)
+	return {"progress": progress, "lesson": lesson, "completed": completed}
 
 
 def _save_progress(lesson: str, course: str, scorm_details: dict = None):
@@ -425,10 +439,16 @@ def _save_progress(lesson: str, course: str, scorm_details: dict = None):
 	# which every other viewer of the course was assigning to their own progress bar —
 	# and it is the signal their outline reloads on, so a site-wide room made one
 	# student's completion refetch the outline in every concurrent viewer's browser.
+	completed = bool(
+		frappe.db.exists(
+			"LMS Course Progress",
+			{"lesson": lesson, "member": frappe.session.user, "status": "Complete"},
+		)
+	)
 	frappe.publish_realtime(
 		event="update_lesson_progress",
 		user=frappe.session.user,
-		message={"course": course, "lesson": lesson, "progress": progress},
+		message={"course": course, "lesson": lesson, "progress": progress, "completed": completed},
 		after_commit=True,
 	)
 

@@ -14,6 +14,17 @@ export type LessonProgressDetail = {
 	course: string
 	// The member's course progress, when the server returned it.
 	progress?: number
+	lesson?: string
+	completed?: boolean
+}
+
+export function lessonProgressDetail(
+	course: string,
+	result: number | Omit<LessonProgressDetail, 'course'>
+): LessonProgressDetail {
+	return typeof result === 'number'
+		? { course, progress: result }
+		: { course, ...result }
 }
 
 export function announceLessonProgress(detail: LessonProgressDetail): void {

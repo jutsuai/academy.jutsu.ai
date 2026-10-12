@@ -230,7 +230,10 @@ import { useRouter } from 'vue-router'
 import { validateFile } from '@/utils'
 import RichTextEditor from '@/components/RichTextEditor.vue'
 import { safeUrl } from '@/utils/safeUrl'
-import { announceLessonProgress } from '@/utils/lessonProgressSignal'
+import {
+	announceLessonProgress,
+	lessonProgressDetail,
+} from '@/utils/lessonProgressSignal'
 
 const answer = ref(null)
 const attachment = ref(null)
@@ -405,7 +408,10 @@ const markLessonProgress = () => {
 			course,
 			chapter_number: lessonIndex[0],
 			lesson_number: lessonIndex[1],
-		}).then((progress) => announceLessonProgress({ course, progress }))
+			with_details: true,
+		}).then((result) =>
+			announceLessonProgress(lessonProgressDetail(course, result))
+		)
 	}
 }
 

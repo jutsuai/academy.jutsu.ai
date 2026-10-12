@@ -106,6 +106,19 @@ class TestSaveProgressEnrollmentLifecycle(BaseTestUtils):
 
 		self.assertEqual(events.count("on_update"), 1)
 
+	def test_detailed_progress_response_confirms_the_completed_lesson(self):
+		frappe.set_user(self.student.email)
+		try:
+			result = course_lesson.save_progress(
+				self.lesson.name, self.course.name, with_details=True
+			)
+		finally:
+			frappe.set_user("Administrator")
+
+		self.assertEqual(result["lesson"], self.lesson.name)
+		self.assertTrue(result["completed"])
+		self.assertEqual(result["progress"], 100)
+
 	def test_save_progress_dispatches_on_update_before_on_change(self):
 		"""Doc events must arrive in the order a real .save() produces them."""
 		with self._record_enrollment_events() as events:

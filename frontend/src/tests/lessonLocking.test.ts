@@ -433,6 +433,7 @@ const progressHandler = () => {
 		course: string
 		lesson?: string
 		progress: number
+		completed?: boolean
 	}) => void
 }
 
@@ -505,10 +506,14 @@ describe('Lesson.vue unlocks the next lesson without a reload', () => {
 	it('does not reload twice for the completion this page already handled', async () => {
 		wrapper = await mountLesson()
 		const outline = findResource('lms.lms.utils.get_course_outline')
+		const progress = findResource(
+			'lms.lms.doctype.course_lesson.course_lesson.save_progress'
+		)
 		findResource('lms.lms.utils.get_lesson').data = {
 			...baseLesson,
 			membership: { progress: 0 },
 		}
+		progress.data = { progress: 40, lesson: 'L1', completed: true }
 		await flushPromises()
 		;(wrapper.vm as any).markProgress()
 		await flushPromises()
@@ -517,6 +522,62 @@ describe('Lesson.vue unlocks the next lesson without a reload', () => {
 		progressHandler()({ course: 'COURSE-1', lesson: 'L1', progress: 40 })
 
 		expect(outline.reload).not.toHaveBeenCalled()
+	})
+
+	it('unlocks the first lesson of the next week immediately', async () => {
+		wrapper = await mountLesson({ chapterNumber: '1', lessonNumber: '1' })
+		const outline = findResource('lms.lms.utils.get_course_outline')
+		const progress = findResource(
+			'lms.lms.doctype.course_lesson.course_lesson.save_progress'
+		)
+		outline.data = [
+			{
+				name: 'WEEK-1',
+				lessons: [{ name: 'L1', number: '1-1', locked: 0 }],
+			},
+			{
+				name: 'WEEK-2',
+				lessons: [{ name: 'L2', number: '2-1', locked: 1 }],
+			},
+		]
+		findResource('lms.lms.utils.get_lesson').data = {
+			...baseLesson,
+			next: '2.1',
+			membership: { progress: 0 },
+		}
+		progress.data = { progress: 50, lesson: 'L1', completed: true }
+		await flushPromises()
+		expect((wrapper.vm as any).canGoNext).toBe(false)
+		;(wrapper.vm as any).markProgress()
+		await flushPromises()
+
+		expect(outline.data[1].lessons[0].locked).toBe(0)
+		expect((wrapper.vm as any).canGoNext).toBe(true)
+		expect(lessonNav.canGoNext).toBe(true)
+	})
+
+	it('does not unlock the next week when an enforced assessment is incomplete', async () => {
+		wrapper = await mountLesson({ chapterNumber: '1', lessonNumber: '1' })
+		const outline = findResource('lms.lms.utils.get_course_outline')
+		const progress = findResource(
+			'lms.lms.doctype.course_lesson.course_lesson.save_progress'
+		)
+		outline.data = [
+			{ lessons: [{ name: 'L1', number: '1-1', locked: 0 }] },
+			{ lessons: [{ name: 'L2', number: '2-1', locked: 1 }] },
+		]
+		findResource('lms.lms.utils.get_lesson').data = {
+			...baseLesson,
+			next: '2.1',
+			membership: { progress: 0 },
+		}
+		progress.data = { progress: 0, lesson: 'L1', completed: false }
+		await flushPromises()
+		;(wrapper.vm as any).markProgress()
+		await flushPromises()
+
+		expect(outline.data[1].lessons[0].locked).toBe(1)
+		expect((wrapper.vm as any).canGoNext).toBe(false)
 	})
 
 	it('reloads the outline when a quiz announces progress, with no socket', async () => {

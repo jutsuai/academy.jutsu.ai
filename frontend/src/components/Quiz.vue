@@ -502,7 +502,10 @@ import {
 	watch,
 } from 'vue'
 import { timeAgo } from '@/utils/format'
-import { announceLessonProgress } from '@/utils/lessonProgressSignal'
+import {
+	announceLessonProgress,
+	lessonProgressDetail,
+} from '@/utils/lessonProgressSignal'
 import { lessonNav } from '@/utils/lessonNav'
 import ProgressBar from '@/components/ProgressBar.vue'
 import ResponsiveListView from '@/components/ResponsiveListView.vue'
@@ -999,7 +1002,10 @@ const markLessonProgress = () => {
 			course,
 			chapter_number: lessonIndex[0],
 			lesson_number: lessonIndex[1],
-		}).then((progress) => announceLessonProgress({ course, progress }))
+			with_details: true,
+		}).then((result) =>
+			announceLessonProgress(lessonProgressDetail(course, result))
+		)
 	}
 }
 

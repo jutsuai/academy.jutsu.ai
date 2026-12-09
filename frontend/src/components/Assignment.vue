@@ -220,7 +220,7 @@ import {
 	FormControl,
 	toast,
 } from 'frappe-ui'
-import { computed, inject, ref, watch } from 'vue'
+import { computed, inject, reactive, ref, shallowRef, watch } from 'vue'
 import ShortcutTooltip from '@/components/ShortcutTooltip.vue'
 import {
 	useKeyboardShortcuts,
@@ -271,32 +271,66 @@ const assignment = createResource({
 	auto: true,
 	onSuccess(data) {
 		if (props.submissionName != 'new') {
-			submissionResource.reload()
+			submissionResource.value.reload()
 		}
 	},
 })
 
-const submissionResource = createDocumentResource({
-	doctype: 'LMS Assignment Submission',
-	name: props.submissionName,
-	auto: false,
-	onError(err) {
-		toast.error(err.messages?.[0] || err)
-	},
-})
+// No document resource for an unsaved submission. frappe-ui caches every
+// document resource in IndexedDB under [doctype, name], fixed when it is
+// created, and all of a lesson's assignment iframes share that store. One
+// shared 'new' resource, renamed to the saved submission after an insert,
+// wrote the learner's answer under the 'new' key, and every other empty
+// assignment on the lesson then read it back as its own submission (and would
+// have submitted that text on Save). A blank stand-in keeps 'new' out of the
+// cache entirely; a real name gets its own resource.
+const blankSubmission = () => reactive({ name: 'new', doc: null, reload() {} })
 
-watch(submissionResource, () => {
-	if (!submissionResource.doc) return
-	if (submissionResource.doc.answer) {
-		answer.value = submissionResource.doc.answer
-	}
-	if (submissionResource.doc.assignment_attachment) {
-		attachment.value = submissionResource.doc.assignment_attachment
-	}
-	if (submissionResource.doc.comments) {
-		comments.value = submissionResource.doc.comments
-	}
-})
+const makeSubmissionResource = (name) =>
+	!name || name === 'new'
+		? blankSubmission()
+		: createDocumentResource({
+				doctype: 'LMS Assignment Submission',
+				name,
+				auto: false,
+				onError(err) {
+					toast.error(err.messages?.[0] || err)
+				},
+		  })
+
+const submissionResource = shallowRef(
+	makeSubmissionResource(props.submissionName)
+)
+
+const useSubmission = (name) => {
+	if (submissionResource.value.name === name) return
+	submissionResource.value = makeSubmissionResource(name)
+	submissionResource.value.reload()
+}
+
+// The page reuses this component when it routes from .../new to the saved
+// submission, so follow the prop rather than keeping the first resource.
+watch(
+	() => props.submissionName,
+	(name) => useSubmission(name)
+)
+
+watch(
+	() => submissionResource.value.doc,
+	(doc) => {
+		if (!doc) return
+		if (doc.answer) {
+			answer.value = doc.answer
+		}
+		if (doc.assignment_attachment) {
+			attachment.value = doc.assignment_attachment
+		}
+		if (doc.comments) {
+			comments.value = doc.comments
+		}
+	},
+	{ deep: true }
+)
 
 const isSubmitting = ref(false)
 
@@ -349,8 +383,7 @@ const addNewSubmission = () => {
 			})
 			markLessonProgress()
 			isDirty.value = false
-			submissionResource.name = data.name
-			submissionResource.reload()
+			useSubmission(data.name)
 		})
 		.catch((err) => {
 			toast.error(err.messages?.[0] || err)
@@ -363,13 +396,14 @@ const addNewSubmission = () => {
 
 const updateSubmission = () => {
 	let evaluator =
-		submissionResource.doc && submissionResource.doc.owner != user.data?.name
+		submissionResource.value.doc &&
+		submissionResource.value.doc.owner != user.data?.name
 			? user.data?.name
 			: null
 
-	submissionResource.setValue.submit(
+	submissionResource.value.setValue.submit(
 		{
-			...submissionResource.doc,
+			...submissionResource.value.doc,
 			evaluator: evaluator,
 			comments: comments.value,
 			answer: answer.value,
@@ -458,8 +492,8 @@ const canModifyAssignment = computed(() => {
 	if (props.submissionName == 'new') {
 		return true
 	} else if (
-		submissionResource.doc?.owner == user.data?.name &&
-		submissionResource.doc?.status == 'Not Graded'
+		submissionResource.value.doc?.owner == user.data?.name &&
+		submissionResource.value.doc?.status == 'Not Graded'
 	) {
 		return true
 	}
@@ -475,11 +509,12 @@ const submissionStatusOptions = computed(() => {
 })
 
 const statusTheme = computed(() => {
-	if (!submissionResource.doc) {
+	const doc = submissionResource.value.doc
+	if (!doc) {
 		return 'orange'
-	} else if (submissionResource.doc.status == 'Pass') {
+	} else if (doc.status == 'Pass') {
 		return 'green'
-	} else if (submissionResource.doc.status == 'Not Graded') {
+	} else if (doc.status == 'Not Graded') {
 		return 'blue'
 	} else {
 		return 'red'

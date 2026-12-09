@@ -169,6 +169,17 @@
 									</template>
 									<span>{{ __('Next') }}</span>
 								</Button>
+								<Button
+									v-else-if="courseCompleted"
+									variant="solid"
+									class="text-p-base-medium"
+									@click="showCourseComplete = true"
+								>
+									<template #prefix>
+										<span class="lucide-trophy size-4" />
+									</template>
+									{{ __('Finish course') }}
+								</Button>
 								<router-link
 									v-else
 									:to="{
@@ -215,6 +226,17 @@
 									</span>
 								</Button>
 
+								<Button
+									v-else-if="courseCompleted"
+									variant="solid"
+									class="text-p-base-medium"
+									@click="showCourseComplete = true"
+								>
+									<template #prefix>
+										<span class="lucide-trophy size-4" />
+									</template>
+									{{ __('Finish course') }}
+								</Button>
 								<router-link
 									v-else
 									:to="{
@@ -367,6 +389,12 @@
 			/>
 		</BottomSheet>
 	</div>
+	<CourseCompleteDialog
+		v-if="lesson.data?.membership"
+		v-model:open="showCourseComplete"
+		:courseName="courseName"
+		:courseTitle="lesson.data?.course_title"
+	/>
 	<InlineLessonMenu
 		v-if="lesson.data?.name"
 		v-model="showInlineMenu"
@@ -425,6 +453,7 @@ import CertificationLinks from '@/components/CertificationLinks.vue'
 import CourseOutline from '@/components/CourseOutline.vue'
 import LockedLessonNotice from '@/components/LockedLessonNotice.vue'
 import StudentLessonSidebar from '@/components/StudentLessonSidebar.vue'
+import CourseCompleteDialog from '@/components/CourseCompleteDialog.vue'
 import BottomSheet from '@/components/BottomSheet.vue'
 import PageHeader from '@/components/Layouts/PageHeader.vue'
 import HeaderButton from '@/components/HeaderButton.vue'
@@ -503,7 +532,7 @@ onMounted(() => {
 
 const onLessonProgress = (data) => {
 	if (data.course !== props.courseName) return
-	if (typeof data.progress === 'number') lessonProgress.value = data.progress
+	applyProgress(data.progress)
 	const alreadyHandled = data.lesson === completedLesson.value
 	applyConfirmedCompletion(data)
 	// A quiz or an assignment completes its lesson by calling
@@ -523,8 +552,7 @@ const onLessonProgress = (data) => {
 let stopListeningForProgress = null
 const onProgressAnnounced = (detail) => {
 	if (detail?.course !== props.courseName) return
-	if (typeof detail.progress === 'number')
-		lessonProgress.value = detail.progress
+	applyProgress(detail.progress)
 	applyConfirmedCompletion(detail)
 	outline.reload()
 }
@@ -533,6 +561,40 @@ const onProgressAnnounced = (detail) => {
 // makes navigation responsive. In particular, the lesson after the last item
 // in one chapter belongs to another chapter/week. Marking that flattened next
 // item open here lets every Next affordance react in the same tick.
+// The course-complete moment. Reaching 100% used to change nothing but the
+// last lesson's Next into a plain "Back to Course", which left learners
+// unsure they were done and unaware a certificate was waiting.
+const showCourseComplete = ref(false)
+const courseCompleted = computed(
+	() => Boolean(lesson.data?.membership) && (lessonProgress.value ?? 0) >= 100
+)
+const seenKey = () => `lms:course-complete-seen:${props.courseName}`
+const hasSeenCourseComplete = () => {
+	try {
+		return localStorage.getItem(seenKey()) === '1'
+	} catch {
+		return false
+	}
+}
+watch(showCourseComplete, (isOpen) => {
+	if (!isOpen) return
+	try {
+		localStorage.setItem(seenKey(), '1')
+	} catch {
+		// Private mode or blocked storage: the dialog may show again, no harm.
+	}
+})
+
+// Every progress save lands here. Crossing into 100% during this visit is the
+// moment the course is finished, so that is when the dialog opens.
+const applyProgress = (value) => {
+	if (typeof value !== 'number') return
+	const before = lessonProgress.value ?? 0
+	lessonProgress.value = value
+	if (before < 100 && value >= 100 && lesson.data?.membership)
+		showCourseComplete.value = true
+}
+
 const applyConfirmedCompletion = (detail) => {
 	if (!detail?.completed) return
 	const lessonName = detail.lesson || lesson.data?.name
@@ -603,6 +665,10 @@ const setupLesson = (data) => {
 		})
 	}
 	lessonProgress.value = data.membership?.progress
+	// Someone who finished before this dialog existed, or closed the tab right
+	// after finishing, still gets told once.
+	if (courseCompleted.value && !hasSeenCourseComplete())
+		showCourseComplete.value = true
 	if (data.content) editor.value = renderEditor('editor', data.content)
 	if (
 		data.instructor_content &&
@@ -697,8 +763,7 @@ const progress = createResource({
 	},
 	onSuccess(data) {
 		const detail = typeof data === 'number' ? { progress: data } : data
-		if (typeof detail?.progress === 'number')
-			lessonProgress.value = detail.progress
+		applyProgress(detail?.progress)
 		applyConfirmedCompletion(detail)
 		// Reload here rather than waiting on the socket, so this page's own
 		// completion unlocks the next lesson even where realtime is unavailable.

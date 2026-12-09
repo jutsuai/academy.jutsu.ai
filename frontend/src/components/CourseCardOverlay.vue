@@ -10,6 +10,18 @@
 			</div>
 			<div v-if="!readOnlyMode">
 				<div v-if="course.data?.membership" class="space-y-2 mb-8">
+					<Badge
+						v-if="courseCompleted"
+						theme="green"
+						size="lg"
+						class="w-full justify-center"
+						data-testid="course-completed"
+					>
+						<template #prefix>
+							<span class="lucide-circle-check size-4" aria-hidden="true" />
+						</template>
+						{{ __('Course completed') }}
+					</Badge>
 					<router-link
 						:to="{
 							name: 'Lesson',
@@ -24,12 +36,18 @@
 							},
 						}"
 					>
-						<Button variant="solid" size="md" class="w-full">
+						<Button
+							:variant="courseCompleted ? 'subtle' : 'solid'"
+							size="md"
+							class="w-full"
+						>
 							<template #prefix>
 								<span class="lucide-book-text size-4" />
 							</template>
 							<span>
-								{{ __('Continue Learning') }}
+								{{
+									courseCompleted ? __('Review Course') : __('Continue Learning')
+								}}
 							</span>
 						</Button>
 					</router-link>
@@ -83,7 +101,7 @@
 				<Button
 					v-if="canGetCertificate"
 					@click="fetchCertificate()"
-					variant="subtle"
+					variant="solid"
 					class="w-full mt-2"
 					size="md"
 				>
@@ -243,6 +261,10 @@ const hasCourseStats = computed<boolean>(() =>
 			(props.course.data?.quiz_count ?? 0) > 0 ||
 			props.course.data?.enable_certification
 	)
+)
+
+const courseCompleted = computed<boolean>(
+	() => (props.course.data?.membership?.progress ?? 0) >= 100
 )
 
 const canGetCertificate = computed<boolean>(() => {

@@ -139,6 +139,9 @@ vi.mock('@/components/Notes/Notes.vue', () => ({ default: stub('Notes') }))
 vi.mock('@/components/Notes/InlineLessonMenu.vue', () => ({
 	default: stub('InlineLessonMenu'),
 }))
+vi.mock('@/components/CourseCompleteDialog.vue', () => ({
+	default: stub('CourseCompleteDialog'),
+}))
 
 // Mirrors src/translation.js: a message with {0}-style placeholders returns a
 // formatter object, not a string. A stub that always returns the string hides a
@@ -748,5 +751,63 @@ describe('Lesson.vue Next survives an outline that never resolves', () => {
 		;(wrapper.vm as any).goNext()
 
 		expect(pushMock).not.toHaveBeenCalled()
+	})
+})
+
+// Reaching 100% used to change nothing but the last lesson's Next into a
+// plain "Back to Course"; learners couldn't tell they had finished.
+describe('Lesson.vue marks the end of the course', () => {
+	beforeEach(() => localStorage.clear())
+	afterEach(() => wrapper?.unmount())
+
+	it('opens the course-complete dialog when a save takes the course to 100%', async () => {
+		wrapper = await mountLesson()
+		const progress = findResource(
+			'lms.lms.doctype.course_lesson.course_lesson.save_progress'
+		)
+		findResource('lms.lms.utils.get_lesson').data = {
+			...baseLesson,
+			next: null,
+			membership: { progress: 90 },
+		}
+		await flushPromises()
+		expect((wrapper.vm as any).showCourseComplete).toBe(false)
+
+		progress.data = { progress: 100, lesson: 'L1', completed: true }
+		;(wrapper.vm as any).markProgress()
+		await flushPromises()
+
+		expect((wrapper.vm as any).showCourseComplete).toBe(true)
+		expect((wrapper.vm as any).courseCompleted).toBe(true)
+	})
+
+	it('tells a learner who finished earlier once, on their next visit', async () => {
+		wrapper = await mountLesson()
+		findResource('lms.lms.utils.get_lesson').data = {
+			...baseLesson,
+			membership: { progress: 100 },
+		}
+		await flushPromises()
+		expect((wrapper.vm as any).showCourseComplete).toBe(true)
+		expect(localStorage.getItem('lms:course-complete-seen:COURSE-1')).toBe('1')
+	})
+
+	it('does not reopen for a finished learner who has already seen it', async () => {
+		localStorage.setItem('lms:course-complete-seen:COURSE-1', '1')
+		wrapper = await mountLesson()
+		findResource('lms.lms.utils.get_lesson').data = {
+			...baseLesson,
+			membership: { progress: 100 },
+		}
+		await flushPromises()
+		expect((wrapper.vm as any).showCourseComplete).toBe(false)
+	})
+
+	it('stays quiet for someone previewing without an enrollment', async () => {
+		wrapper = await mountLesson()
+		findResource('lms.lms.utils.get_lesson').data = { ...baseLesson }
+		await flushPromises()
+		expect((wrapper.vm as any).courseCompleted).toBe(false)
+		expect((wrapper.vm as any).showCourseComplete).toBe(false)
 	})
 })

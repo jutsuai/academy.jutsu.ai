@@ -26,19 +26,20 @@
 
 		<ul class="flex-1 overflow-y-auto px-2 py-3 list-none">
 			<li v-for="chapter in outline.data || []" :key="chapter.name">
-				<Disclosure
-					v-slot="{ open }"
-					:defaultOpen="chapterDefaultOpen(chapter)"
-				>
-					<DisclosureButton
+				<div>
+					<button
+						type="button"
 						class="w-full flex items-center justify-between rounded px-3 py-2 hover:bg-surface-gray-2 text-start"
+						:aria-expanded="isChapterOpen(chapter)"
+						:aria-controls="panelId(chapter)"
+						@click="toggleChapter(chapter)"
 					>
 						<div
 							class="flex items-center gap-2 text-base-medium leading-5 text-ink-gray-9 min-w-0"
 						>
 							<ChevronDown
 								class="size-4 stroke-1.5 shrink-0 transition-transform"
-								:class="{ '-rotate-90': !open }"
+								:class="{ '-rotate-90': !isChapterOpen(chapter) }"
 							/>
 							<span class="truncate">{{ chapter.title }}</span>
 						</div>
@@ -48,8 +49,8 @@
 						>
 							{{ chapter.lessons.length }}
 						</span>
-					</DisclosureButton>
-					<DisclosurePanel>
+					</button>
+					<div v-show="isChapterOpen(chapter)" :id="panelId(chapter)">
 						<ul class="list-none">
 							<li v-for="lesson in chapter.lessons || []" :key="lesson.name">
 								<component
@@ -110,18 +111,17 @@
 								</component>
 							</li>
 						</ul>
-					</DisclosurePanel>
-				</Disclosure>
+					</div>
+				</div>
 			</li>
 		</ul>
 	</div>
 </template>
 
 <script setup>
-import { computed, watch, watchEffect } from 'vue'
+import { computed, reactive, watch, watchEffect } from 'vue'
 import { useRoute } from 'vue-router'
 import { createResource } from 'frappe-ui'
-import { Disclosure, DisclosureButton, DisclosurePanel } from '@headlessui/vue'
 import {
 	ChevronDown,
 	Circle,
@@ -222,11 +222,45 @@ function onLessonClick(lesson) {
 	})
 }
 
-function chapterDefaultOpen(chapter) {
-	if (!props.selectedLessonNumber) return chapter.idx === 1
-	return (
-		chapter.lessons?.some((l) => l.number === props.selectedLessonNumber) ||
-		false
+// Which chapters are expanded, by name. Headless UI's Disclosure only read
+// `defaultOpen` when it mounted, and this sidebar stays mounted while the
+// learner moves lesson to lesson, so walking from the last lesson of one week
+// into the next left the new week collapsed. Owning the state lets the
+// chapter holding the current lesson open whenever the lesson changes.
+const openChapters = reactive(new Set())
+let currentChapter = null
+
+const isChapterOpen = (chapter) => openChapters.has(chapter.name)
+
+function toggleChapter(chapter) {
+	if (openChapters.has(chapter.name)) openChapters.delete(chapter.name)
+	else openChapters.add(chapter.name)
+}
+
+const panelId = (chapter) => `lesson-sidebar-chapter-${chapter.name}`
+
+function chapterForLesson(number) {
+	return (outline.data || []).find((chapter) =>
+		chapter.lessons?.some((l) => l.number === number)
 	)
 }
+
+// Open the current lesson's chapter on load and whenever the lesson moves to
+// another chapter, folding away the one the learner just left. A chapter they
+// opened or closed by hand stays that way while they stay in the same one, and
+// an outline reload (every progress save triggers one) changes nothing.
+watch(
+	[() => props.selectedLessonNumber, () => outline.data],
+	() => {
+		if (!outline.data?.length) return
+		const chapter = props.selectedLessonNumber
+			? chapterForLesson(props.selectedLessonNumber)
+			: outline.data.find((c) => c.idx === 1)
+		if (!chapter || chapter.name === currentChapter) return
+		if (currentChapter) openChapters.delete(currentChapter)
+		openChapters.add(chapter.name)
+		currentChapter = chapter.name
+	},
+	{ immediate: true }
+)
 </script>

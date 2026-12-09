@@ -1,6 +1,8 @@
+from urllib.parse import quote
+
 import frappe
 from frappe import _
-from frappe.utils import format_date, getdate, nowdate
+from frappe.utils import format_date, get_url, getdate, nowdate
 
 from lms.lms.utils import get_lms_route
 
@@ -28,9 +30,33 @@ def get_context(context):
 
 	if context.certificate:
 		context.title = _("Certificate of {0}").format(context.certificate.member_name)
+		context.share = get_share_meta(
+			context.certificate,
+			context.brand_name,
+			frappe.db.get_single_value("Website Settings", "banner_image"),
+		)
 	else:
 		context.title = _("Certificate not found")
 		context.http_status_code = 404
+
+
+def get_share_meta(certificate, brand_name: str, logo: str | None = None):
+	"""What a link preview shows when this page's address is pasted into
+	LinkedIn, WhatsApp, Slack or an email. Without these tags the preview is a
+	bare URL. Only what the page itself shows; never the member's email."""
+	if certificate.issue_date:
+		description = _("Verified certificate issued by {0} on {1}.").format(
+			brand_name, certificate.issue_date
+		)
+	else:
+		description = _("Verified certificate issued by {0}.").format(brand_name)
+
+	return frappe._dict(
+		title=_("{0} · {1}").format(certificate.member_name, certificate.award_title),
+		description=description,
+		url=get_url(f"/verify/{quote(certificate.name)}"),
+		image=get_url(logo) if logo else None,
+	)
 
 
 def get_certificate(certificate_id: str):

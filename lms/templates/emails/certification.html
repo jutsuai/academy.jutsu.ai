@@ -7,10 +7,16 @@
 </p>
 <br>
 <p>
-    {{ _("With this certification, you can now showcase your updated skills and share your achievement with your colleagues and on LinkedIn. To access your certificate, please click on the link provided below. Make sure you are logged in to the portal.") }}
+    {{ _("With this certification, you can now showcase your updated skills and share your achievement with your colleagues and on LinkedIn. Your certificate has its own page that anyone can open, so you can share its link directly.") }}
 </p>
 <br>
-<a href="/api/method/frappe.utils.print_format.download_pdf?doctype=LMS+Certificate&name={{name}}&format={{template | urlencode }}">{{ _("Certificate Link") }}</a>
+<p>
+    <a href="{{ verify_url }}" style="display: inline-block; padding: 10px 18px; border-radius: 8px; background-color: #171717; color: #ffffff; font-weight: 600; text-decoration: none;">{{ _("View your certificate") }}</a>
+</p>
+<p>
+    <a href="{{ download_url }}">{{ _("Download the PDF") }}</a>
+    {{ _("(you will be asked to log in first if you are not already)") }}
+</p>
 <br>
 <p>
     {{ _("Once again, congratulations on this significant accomplishment.")}}

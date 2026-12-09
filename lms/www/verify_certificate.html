@@ -5,6 +5,20 @@
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<meta name="robots" content="noindex">
 	<title>{{ title | e }} · {{ brand_name | e }}</title>
+	{% if share %}
+	{# Link previews: LinkedIn, WhatsApp, Slack and mail clients read these. #}
+	<meta name="description" content="{{ share.description | e }}">
+	<link rel="canonical" href="{{ share.url | e }}">
+	<meta property="og:type" content="website">
+	<meta property="og:site_name" content="{{ brand_name | e }}">
+	<meta property="og:title" content="{{ share.title | e }}">
+	<meta property="og:description" content="{{ share.description | e }}">
+	<meta property="og:url" content="{{ share.url | e }}">
+	{% if share.image %}
+	<meta property="og:image" content="{{ share.image | e }}">
+	{% endif %}
+	<meta name="twitter:card" content="summary">
+	{% endif %}
 	<link rel="icon" href="{{ favicon }}">
 	<link rel="preconnect" href="https://fonts.googleapis.com">
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>

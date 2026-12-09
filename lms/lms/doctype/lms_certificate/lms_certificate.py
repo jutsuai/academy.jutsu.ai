@@ -1,12 +1,14 @@
 # Copyright (c) 2021, FOSS United and contributors
 # For license information, please see license.txt
 
+from urllib.parse import quote, urlencode
+
 import frappe
 from frappe import _
 from frappe.email.doctype.email_template.email_template import get_email_template
 from frappe.model.document import Document
 from frappe.model.naming import make_autoname
-from frappe.utils import nowdate
+from frappe.utils import get_url, nowdate
 from frappe.utils.telemetry import capture
 
 
@@ -40,6 +42,8 @@ class LMSCertificate(Document):
 			"course_title": frappe.db.get_value("LMS Course", self.course, "title"),
 			"name": self.name,
 			"template": self.template,
+			"verify_url": self.get_verify_url(),
+			"download_url": self.get_download_url(),
 		}
 
 		if custom_template:
@@ -54,6 +58,24 @@ class LMSCertificate(Document):
 			args=args,
 			header=[subject, "green"],
 		)
+
+	def get_verify_url(self):
+		"""Public page that shows the certificate to anyone, signed in or not."""
+		return get_url(f"/verify/{quote(self.name)}")
+
+	def get_download_url(self):
+		"""The PDF, by way of the login page.
+
+		The PDF itself needs a signed-in user, so a bare link opened from an
+		email on another device answers with a PermissionError. The login page
+		sends a signed-in user straight on to the PDF and asks anyone else to
+		sign in first.
+		"""
+		params = {"doctype": self.doctype, "name": self.name}
+		if self.template:
+			params["format"] = self.template
+		pdf_path = "/api/method/frappe.utils.print_format.download_pdf?" + urlencode(params)
+		return get_url("/login?" + urlencode({"redirect-to": pdf_path}))
 
 	def validate_criteria(self):
 		self.validate_role_of_owner()

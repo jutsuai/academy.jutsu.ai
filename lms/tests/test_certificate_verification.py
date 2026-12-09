@@ -2,6 +2,8 @@
 # See license.txt
 
 import re
+import unittest
+from unittest.mock import patch
 
 import frappe
 import pyqrcode
@@ -9,7 +11,7 @@ from frappe.utils import add_days, nowdate
 
 from lms.lms.test_helpers import BaseTestUtils
 from lms.lms.utils import get_qr_code_path
-from lms.www.verify_certificate import get_certificate
+from lms.www.verify_certificate import get_certificate, get_share_meta
 
 STUDENT = "verify-student@example.com"
 
@@ -78,3 +80,29 @@ class TestCertificateVerification(BaseTestUtils):
 		for certificate_id in ("", "no-such-certificate", "x" * 500):
 			with self.subTest(certificate_id=certificate_id[:20]):
 				self.assertIsNone(get_certificate(certificate_id))
+
+
+@patch("lms.www.verify_certificate.get_url", lambda uri: "https://academy.example" + uri)
+class TestCertificateLinkPreview(unittest.TestCase):
+	"""The verify page is what people paste into LinkedIn or a chat, so its
+	preview should say whose certificate it is, not show a bare URL."""
+
+	certificate = frappe._dict(
+		name="s9gtj78uqn",
+		member_name="Verity Student",
+		award_title="Verification Course",
+		issue_date="December 9, 2026",
+	)
+
+	def test_preview_names_the_learner_course_and_issuer(self):
+		share = get_share_meta(self.certificate, "Jutsu Academy", "/files/logo.png")
+
+		self.assertEqual(share.title, "Verity Student · Verification Course")
+		self.assertEqual(
+			share.description, "Verified certificate issued by Jutsu Academy on December 9, 2026."
+		)
+		self.assertEqual(share.url, "https://academy.example/verify/s9gtj78uqn")
+		self.assertEqual(share.image, "https://academy.example/files/logo.png")
+
+	def test_preview_without_a_logo_has_no_image(self):
+		self.assertIsNone(get_share_meta(self.certificate, "Jutsu Academy").image)

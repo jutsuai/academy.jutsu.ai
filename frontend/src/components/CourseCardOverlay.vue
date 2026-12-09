@@ -9,7 +9,9 @@
 				{{ priceLabel }}
 			</div>
 			<div v-if="!readOnlyMode">
-				<div v-if="course.data?.membership" class="space-y-2 mb-8">
+				<!-- flex + gap, not space-y: the buttons sit inside router-links, which
+				     render inline <a> elements that a top margin never reaches. -->
+				<div v-if="course.data?.membership" class="flex flex-col gap-2 mb-8">
 					<Badge
 						v-if="courseCompleted"
 						theme="green"
@@ -51,7 +53,12 @@
 							</span>
 						</Button>
 					</router-link>
-					<CertificationLinks :courseName="course.data.name" class="w-full" />
+					<CertificationLinks
+						:courseName="course.data.name"
+						:canClaim="courseCompleted && Boolean(course.data?.enable_certification)"
+						size="md"
+						class="w-full"
+					/>
 				</div>
 				<router-link
 					v-else-if="course.data?.paid_course && !isAdmin"
@@ -97,18 +104,6 @@
 					<span>
 						{{ __('Enroll Now') }}
 					</span>
-				</Button>
-				<Button
-					v-if="canGetCertificate"
-					@click="fetchCertificate()"
-					variant="solid"
-					class="w-full mt-2"
-					size="md"
-				>
-					<template #prefix>
-						<span class="lucide-graduation-cap size-4" />
-					</template>
-					{{ __('Get Certificate') }}
 				</Button>
 			</div>
 			<section v-if="hasCourseStats" class="space-y-3">
@@ -166,12 +161,11 @@
 </template>
 <script setup lang="ts">
 import { computed, inject } from 'vue'
-import { Badge, Button, call, createResource, toast } from 'frappe-ui'
+import { Badge, Button, call, toast } from 'frappe-ui'
 import { useRouter } from 'vue-router'
 import CertificationLinks from '@/components/CertificationLinks.vue'
 import VideoPreview from '@/components/VideoPreview.vue'
 import { useTelemetry } from 'frappe-ui/frappe'
-import { openExternal } from '@/utils/openExternal'
 import type {
 	CourseDetails,
 	CourseInstructorInfo,
@@ -266,36 +260,6 @@ const hasCourseStats = computed<boolean>(() =>
 const courseCompleted = computed<boolean>(
 	() => (props.course.data?.membership?.progress ?? 0) >= 100
 )
-
-const canGetCertificate = computed<boolean>(() => {
-	return Boolean(
-		props.course.data?.enable_certification &&
-			(props.course.data?.membership?.progress ?? 0) >= 100
-	)
-})
-
-const certificate = createResource({
-	url: 'lms.lms.doctype.lms_certificate.lms_certificate.create_certificate',
-	makeParams(values: { course?: string }) {
-		return {
-			course: values.course,
-		}
-	},
-	onSuccess(data: { name: string; template: string }) {
-		openExternal(
-			`/api/method/frappe.utils.print_format.download_pdf?doctype=LMS+Certificate&name=${
-				data.name
-			}&format=${encodeURIComponent(data.template)}`
-		)
-	},
-}) as Resource<{ name: string; template: string } | null>
-
-const fetchCertificate = () => {
-	certificate.submit({
-		course: props.course.data?.name,
-		member: user.data?.name,
-	})
-}
 
 const isAdmin = computed<boolean>(() => {
 	return Boolean(user.data?.is_moderator) || is_instructor()

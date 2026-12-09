@@ -19,6 +19,10 @@
 	{% endif %}
 	<meta name="twitter:card" content="summary">
 	{% endif %}
+	{% if certificate and certificate_html %}
+	{# The certificate's print format stylesheet: the same one its PDF uses. #}
+	<style>{{ certificate_css }}</style>
+	{% endif %}
 	<link rel="icon" href="{{ favicon }}">
 	<link rel="preconnect" href="https://fonts.googleapis.com">
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -126,6 +130,24 @@
 		.footnote a { color: #0784C4; text-decoration: none; font-weight: 500; }
 		.footnote a:hover, .footnote a:focus-visible { text-decoration: underline; }
 
+		/* ------------------------------------------------ the certificate */
+		/* When the certificate's print format can be drawn, the page is the
+		   certificate and nothing else, exactly as its PDF has it. */
+		body.has-certificate {
+			display: flex;
+			align-items: center;
+			justify-content: center;
+		}
+		.certificate-frame {
+			width: 100%;
+			max-width: 29.8cm;
+			overflow-x: auto;
+		}
+		/* Set by the script below: the sheet is drawn at full size and scaled
+		   down to the width there is. Without it, the frame scrolls. */
+		.certificate-frame.is-scaled { overflow: hidden; }
+		.certificate-frame.is-scaled .certificate-scale { transform-origin: 0 0; }
+
 		@media (max-width: 420px) {
 			.hero { height: 160px; }
 			.content { padding: 22px 20px 24px; }
@@ -135,7 +157,14 @@
 		}
 	</style>
 </head>
-<body>
+<body{% if certificate and certificate_html %} class="has-certificate"{% endif %}>
+	{% if certificate and certificate_html %}
+	<main class="certificate-frame" id="certificate-frame" aria-label="{{ _('Certificate') }}">
+		{# Rendered from the certificate's print format, values escaped. See render_certificate. #}
+		<div class="certificate-scale" id="certificate-scale">{{ certificate_html }}</div>
+	</main>
+
+	{% else %}
 	<main class="card">
 		<div class="hero"><svg class="hero-art" viewBox="0 0 1200 420" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect width="1200" height="420" fill="#16202E"/><circle cx="1200" cy="0" r="420" fill="#1C2A3D"/><circle cx="1200" cy="0" r="230" fill="#22344B"/><circle cx="0" cy="420" r="300" fill="#1C2A3D"/><path d="M522 227.2H592V424L557.0 390L522 424Z" fill="#0784C4"/><path d="M608 227.2H678V424L643.0 390L608 424Z" fill="#00A2F3"/><circle cx="600" cy="170" r="104" fill="#F0C566"/><circle cx="600" cy="170" r="92" fill="#16202E"/><circle cx="600" cy="170" r="80" fill="#00A2F3"/><g transform="translate(569.0 130.8) scale(0.746) translate(0 -35.84)"><path d="M0 57.627V35.8418H83.0678V99.303C83.0678 122.984 63.7154 140.842 41.2971 140.842C17.7083 140.842 0 121.148 0 99.303V83.3903H21.7852V99.303C21.7852 111.003 31.588 119.054 41.2971 119.054C52.4085 119.054 61.2827 110.326 61.2827 99.303V57.627H0Z" fill="#FFFFFF"/><path d="M10.8919 77.8967C14.9199 77.8967 18.1852 74.6313 18.1852 70.6034C18.1852 66.5754 14.9199 63.3101 10.8919 63.3101C6.86395 63.3101 3.59863 66.5754 3.59863 70.6034C3.59863 74.6313 6.86395 77.8967 10.8919 77.8967Z" fill="#FFD37C"/></g></svg></div>
 
@@ -225,5 +254,28 @@
 		{{ _("This page confirms a certificate against the issuer's records.") }}
 		<a href="{{ home_url }}">{{ brand_name | e }}</a>
 	</p>
+	{% endif %}
+	{% if certificate and certificate_html %}
+	<script>
+		// Draw the sheet at its true size, then scale it to the width there is.
+		(function () {
+			var frame = document.getElementById("certificate-frame");
+			var inner = document.getElementById("certificate-scale");
+			var sheet = inner && inner.firstElementChild && inner.querySelector(".cert");
+			if (!sheet) return;
+			frame.classList.add("is-scaled");
+			function fit() {
+				var width = sheet.offsetWidth;
+				var scale = Math.min(1, frame.clientWidth / width);
+				inner.style.width = width + "px";
+				inner.style.transform = "scale(" + scale + ")";
+				frame.style.height = Math.ceil(sheet.offsetHeight * scale) + "px";
+			}
+			fit();
+			window.addEventListener("resize", fit);
+			if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+		})();
+	</script>
+	{% endif %}
 </body>
 </html>

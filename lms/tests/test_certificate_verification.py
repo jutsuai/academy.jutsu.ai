@@ -11,7 +11,7 @@ from frappe.utils import add_days, nowdate
 
 from lms.lms.test_helpers import BaseTestUtils
 from lms.lms.utils import get_qr_code_path
-from lms.www.verify_certificate import get_certificate, get_share_meta
+from lms.www.verify_certificate import get_certificate, get_share_meta, render_certificate
 
 STUDENT = "verify-student@example.com"
 
@@ -75,6 +75,31 @@ class TestCertificateVerification(BaseTestUtils):
 		frappe.db.set_value("LMS Certificate", self.certificate.name, "expiry_date", nowdate())
 
 		self.assertFalse(get_certificate(self.certificate.name).expired)
+
+	def test_the_page_draws_the_same_certificate_as_the_pdf(self):
+		# Someone opening a shared link should see the certificate the learner
+		# was given, not a different design. Both come from the print format.
+		html, css = render_certificate(self.certificate.name)
+
+		self.assertIn('class="cert"', html)
+		self.assertIn("Verity Student", html)
+		self.assertIn("Verification Course", html)
+		self.assertIn(self.certificate.name, html)
+		self.assertIn(".cert-sheet", css)
+
+	def test_markup_in_a_name_is_drawn_as_text(self):
+		# The page is public and the name is the learner's own input.
+		frappe.db.set_value("User", STUDENT, "full_name", '<img src=x onerror="alert(1)">')
+
+		html, _css = render_certificate(self.certificate.name)
+
+		self.assertNotIn("<img src=x", html)
+		self.assertIn("&lt;img src=x", html)
+
+	def test_a_certificate_without_a_drawable_format_falls_back_to_the_card(self):
+		frappe.db.set_value("LMS Certificate", self.certificate.name, "template", None)
+
+		self.assertEqual(render_certificate(self.certificate.name), (None, None))
 
 	def test_unknown_or_malformed_ids_find_nothing(self):
 		for certificate_id in ("", "no-such-certificate", "x" * 500):

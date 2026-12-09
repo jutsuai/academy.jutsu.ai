@@ -35,6 +35,7 @@ def get_context(context):
 			context.brand_name,
 			frappe.db.get_single_value("Website Settings", "banner_image"),
 		)
+		context.certificate_html, context.certificate_css = render_certificate(context.certificate.name)
 	else:
 		context.title = _("Certificate not found")
 		context.http_status_code = 404
@@ -57,6 +58,51 @@ def get_share_meta(certificate, brand_name: str, logo: str | None = None):
 		url=get_url(f"/verify/{quote(certificate.name)}"),
 		image=get_url(logo) if logo else None,
 	)
+
+
+def render_certificate(certificate_id: str):
+	"""The certificate drawn exactly as its PDF is, from the same print format.
+
+	The page used to show its own summary card, so what someone opened from a
+	shared link looked nothing like the PDF the learner was handed. Rendering
+	the print format here keeps the two identical, whatever the format becomes.
+
+	Returns (html, css), or (None, None) when the format cannot be drawn here;
+	the page then falls back to its summary card.
+	"""
+	template = frappe.db.get_value("LMS Certificate", certificate_id, "template")
+	print_format = (
+		frappe.db.get_value(
+			"Print Format",
+			template,
+			["html", "css", "doc_type", "custom_format", "print_format_type", "disabled"],
+			as_dict=True,
+		)
+		if template
+		else None
+	)
+	if (
+		not print_format
+		or print_format.disabled
+		or print_format.doc_type != "LMS Certificate"
+		or not print_format.custom_format
+		or print_format.print_format_type != "Jinja"
+		or not print_format.html
+	):
+		return None, None
+
+	# The PDF path renders with autoescape off. This page is public, so every
+	# value is escaped: a name is text, never markup. The format's own markup is
+	# template source and is unaffected.
+	jenv = frappe.get_jenv().overlay(autoescape=True)
+	try:
+		html = jenv.from_string(print_format.html).render(
+			{"doc": frappe.get_doc("LMS Certificate", certificate_id)}
+		)
+	except Exception:
+		frappe.log_error(title=f"Could not draw certificate {certificate_id} on its verify page")
+		return None, None
+	return html, print_format.css or ""
 
 
 def get_certificate(certificate_id: str):

@@ -1108,6 +1108,9 @@ const startTimer = () => {
 		settingsStore.settings?.data?.lesson_dwell_time
 	)
 	if (dwell === null) return
+	// Never run two dwell timers at once: an orphaned one keeps ticking past
+	// the dwell and re-posts save_progress every second for the rest of the visit.
+	clearInterval(timerInterval)
 	timerInterval = setInterval(() => {
 		timer.value++
 		if (timer.value >= dwell) {

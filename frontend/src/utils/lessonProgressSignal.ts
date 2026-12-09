@@ -27,8 +27,32 @@ export function lessonProgressDetail(
 		: { course, ...result }
 }
 
+// The windows that should hear an announcement: this one, plus the embedding
+// page when this app runs inside a same-origin iframe. An assignment in a lesson
+// is exactly that (utils/assignment.js renders /assignment-submission/... in a
+// frame), so dispatching on its own window alone reached nobody: the lesson page
+// listens on the parent, and the learner had to refresh to see Next.
+function announcementTargets(): Window[] {
+	const targets: Window[] = [window]
+	try {
+		const parent = window.parent
+		// Reading location throws for a cross-origin parent; skip that one.
+		if (parent && parent !== window && parent.location.href)
+			targets.push(parent)
+	} catch {
+		// Cross-origin embedder: it isn't the lesson page, nothing to tell it.
+	}
+	return targets
+}
+
 export function announceLessonProgress(detail: LessonProgressDetail): void {
-	window.dispatchEvent(new CustomEvent(LESSON_PROGRESS_EVENT, { detail }))
+	for (const target of announcementTargets()) {
+		// Build the event in the target's own realm so its listeners receive
+		// an ordinary CustomEvent of their window.
+		const EventCtor =
+			(target as Window & typeof globalThis).CustomEvent || CustomEvent
+		target.dispatchEvent(new EventCtor(LESSON_PROGRESS_EVENT, { detail }))
+	}
 }
 
 /** Subscribes to announcements; returns the function that unsubscribes. */

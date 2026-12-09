@@ -1003,9 +1003,11 @@ const markLessonProgress = () => {
 			chapter_number: lessonIndex[0],
 			lesson_number: lessonIndex[1],
 			with_details: true,
-		}).then((result) =>
-			announceLessonProgress(lessonProgressDetail(course, result))
-		)
+		})
+			.then((result) =>
+				announceLessonProgress(lessonProgressDetail(course, result))
+			)
+			.catch((err) => console.error(err))
 	}
 }
 

@@ -380,6 +380,9 @@ const updateSubmission = () => {
 				isDirty.value = false
 				isSubmitting.value = false
 				toast.success(__('Changes saved successfully'))
+				// The learner's own re-save re-checks completion too, so one whose
+				// first submission never unlocked Next isn't stuck on this lesson.
+				if (!evaluator) markLessonProgress()
 			},
 			onError(err) {
 				isSubmitting.value = false
@@ -409,9 +412,13 @@ const markLessonProgress = () => {
 			chapter_number: lessonIndex[0],
 			lesson_number: lessonIndex[1],
 			with_details: true,
-		}).then((result) =>
-			announceLessonProgress(lessonProgressDetail(course, result))
-		)
+		})
+			.then((result) =>
+				announceLessonProgress(lessonProgressDetail(course, result))
+			)
+			// The submission itself succeeded; a refused progress save (e.g. the
+			// lesson is still locked) must not surface as an unhandled rejection.
+			.catch((err) => console.error(err))
 	}
 }
 

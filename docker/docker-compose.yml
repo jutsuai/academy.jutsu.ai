@@ -109,9 +109,46 @@ services:
       retries: 5
       start_period: 900s
     networks:
+      default:
+        # What nginx proxies to. A name only this project's network carries:
+        # `frappe` alone would also resolve on dokploy-network, which every
+        # Dokploy project shares.
+        aliases:
+          - lms-gunicorn
+      # Kept so the Dokploy domain can be pointed straight back at `frappe`,
+      # port 8000, if nginx ever has to be taken out of the path.
+      dokploy-network:
+
+  # Traefik -> nginx -> gunicorn. nginx serves /assets and public /files from
+  # disk, gzipped, and buffers gunicorn's responses. Before this, Traefik went
+  # straight to gunicorn, which sent the 3.5 MB SPA bundle uncompressed from a
+  # sync worker; on a slow link the worker was killed at its timeout mid-transfer
+  # and the app never loaded. Config and the reasoning: nginx/default.conf.template.
+  nginx:
+    image: nginx:1.28-alpine
+    restart: unless-stopped
+    # Started, not healthy: frappe's start_period is 15 minutes, and nginx answers
+    # 502 for app routes until gunicorn is up anyway. Starting after frappe
+    # matters on a fresh `bench` volume, where frappe's own mount is what
+    # creates apps/lms inside it; this container mounts the volume read-only
+    # and so cannot create that mount point itself.
+    depends_on:
+      - frappe
+    environment:
+      # Used in the template for sites/<site>/public/files.
+      - SITE_NAME=${SITE_NAME:-localhost}
+    volumes:
+      # The official image renders /etc/nginx/templates/*.template into
+      # /etc/nginx/conf.d/ on start, replacing the stock default.conf.
+      - ./nginx:/etc/nginx/templates:ro
+      # Same paths as the frappe container: sites/assets/<app> are absolute
+      # symlinks into the bench and into this checkout.
+      - bench:/home/frappe/frappe-bench:ro
+      - ..:/home/frappe/frappe-bench/apps/lms:ro
+    networks:
       - default
       # Dokploy routes domains through Traefik, which only sees containers on
-      # this network. Point the Dokploy domain at service `frappe`, port 8000.
+      # this network. Point the Dokploy domain at service `nginx`, port 80.
       - dokploy-network
 
 volumes:

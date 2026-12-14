@@ -183,9 +183,23 @@ configure_procfile() {
         # two serving modes now behave the same. It resolves sites/ from the cwd,
         # which is why the `cd sites` below matters.
         #
+        # The nginx service in docker-compose.yml now serves /assets and /files
+        # itself and is what the domain points at; the statics middleware stays
+        # so a bench reached directly on :8000 (or a domain pointed back at this
+        # service) still renders.
+        #
+        # -t 600, not 120. The timeout is the whole request, and with sync
+        # workers that includes writing the response out. Sent straight to
+        # Traefik, the 3.5 MB SPA bundle needed ~180 s on a slow client link, so
+        # every worker sending it was SIGABRT'd at 120 s mid-transfer: the
+        # browser got a truncated bundle ending in an "Internal Server Error"
+        # page and the app never booted (WORKER TIMEOUT on index-*.js, Dec 14).
+        # nginx buffers responses now, which frees the worker quickly, but a slow
+        # report or PDF render should still not be killed at two minutes.
+        #
         # The inner double quotes are load-bearing: sh parses this command line
         # and a bare `()` is a syntax error.
-        sed -i "s|^web:.*|web: sh -c 'cd sites \&\& exec ../env/bin/gunicorn -b 0.0.0.0:8000 -w $GUNICORN_WORKERS -t 120 --preload \"frappe.app:application_with_statics()\"'|" ./Procfile
+        sed -i "s|^web:.*|web: sh -c 'cd sites \&\& exec ../env/bin/gunicorn -b 0.0.0.0:8000 -w $GUNICORN_WORKERS -t 600 --preload \"frappe.app:application_with_statics()\"'|" ./Procfile
     else
         # Never fail the boot over this: a served dev server beats no service.
         echo ">>> WARNING: gunicorn not found in env/bin, falling back to bench serve"

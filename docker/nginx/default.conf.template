@@ -1,0 +1,97 @@
+# The `nginx` service in docker-compose.yml: Traefik -> nginx -> gunicorn.
+#
+# Why it exists: with Traefik proxying straight to gunicorn, Python was sending
+# every static file itself, uncompressed, one sync worker per download. The SPA
+# bundle is 3.5 MB, and on a slow client link a worker spent minutes writing it
+# out, until gunicorn's timeout killed the worker mid-transfer and the browser got
+# a truncated bundle -- the app never booted. nginx serves the bundles from disk,
+# gzipped, and buffers gunicorn's own responses so a slow client no longer holds a
+# worker.
+#
+# The official image renders this file through envsubst at startup. Only
+# variables that exist in the container's environment are substituted, which is
+# just ${SITE_NAME}; nginx's own $uri, $host etc. are left alone.
+
+# Frappe's pdf.js ships ES-module workers (*.mjs), and stock mime.types has no
+# entry for them: they would go out as application/octet-stream, which a module
+# worker refuses. A `types` block at http level (this file is included inside
+# http {}) adds to mime.types. One inside server{} or location{} would replace it.
+types {
+    text/javascript mjs;
+}
+
+# Resolve gunicorn through Docker's DNS at request time, not once at boot. Every
+# deploy recreates the frappe container, and an address nginx resolved at startup
+# would keep pointing at the old one: 502s until nginx itself restarted. Using a
+# variable in proxy_pass is what makes nginx consult this resolver.
+resolver 127.0.0.11 valid=10s ipv6=off;
+
+server {
+    listen 80;
+    server_name _;
+
+    # Same path as inside the frappe container: sites/assets/<app> are absolute
+    # symlinks into /home/frappe/frappe-bench/apps/..., which compose mounts here
+    # read-only at identical paths.
+    root /home/frappe/frappe-bench/sites;
+
+    # `lms-gunicorn` is an alias the frappe service carries on this compose
+    # project's own network only. The bare service name `frappe` would also be
+    # looked up on dokploy-network, which every Dokploy project shares.
+    set $frappe http://lms-gunicorn:8000;
+
+    # No proxy-level body limit, as before nginx: Frappe's max_file_size is the
+    # limit that applies. nginx's 1 MB default would reject lesson media uploads.
+    client_max_body_size 0;
+
+    gzip on;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_comp_level 6;
+    gzip_min_length 1024;
+    gzip_types text/plain text/css text/xml text/javascript application/javascript
+               application/json application/xml application/manifest+json
+               image/svg+xml font/ttf application/vnd.ms-fontobject;
+
+    # Applies to every proxied location below.
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header Connection "";
+    # Traefik's X-Forwarded-For / -Proto / -Host pass through untouched (nginx
+    # forwards client headers unless told otherwise), so Frappe still sees https
+    # and the visitor's address exactly as it did when Traefik talked to it.
+    proxy_redirect off;
+    # Matches gunicorn's -t in init.sh; nginx's 60 s default would turn a slow
+    # report or PDF render into a 504 that gunicorn would have finished.
+    proxy_read_timeout 600s;
+    proxy_send_timeout 600s;
+
+    # Built bundles. Anything not on disk -- a bench mid-build, a path only
+    # Frappe's router knows -- falls through to gunicorn, which is exactly what
+    # served it before nginx was here.
+    location /assets/ {
+        # gunicorn's statics middleware sent this; kept so caching is unchanged.
+        add_header Cache-Control "max-age=43200, public";
+        try_files $uri @frappe;
+    }
+
+    # Public uploads. HTML, SVG and XML are forced to download, as Frappe's own
+    # production nginx config does, so an uploaded file cannot run script on this
+    # origin when opened directly. <img src> use is unaffected.
+    location ~* ^/files/.*\.(htm|html|svg|xml)$ {
+        add_header Content-Disposition "attachment";
+        try_files /${SITE_NAME}/public$uri @frappe;
+    }
+
+    location /files/ {
+        try_files /${SITE_NAME}/public$uri @frappe;
+    }
+
+    location / {
+        proxy_pass $frappe;
+    }
+
+    location @frappe {
+        proxy_pass $frappe;
+    }
+}
